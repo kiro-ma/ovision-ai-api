@@ -1,11 +1,16 @@
 .venv/
 /dataset_versions
+/inputs
 /outputs
 /media
 /runs
 *.pt
+*.pth
 *.engine
 *.onnx
+*.weights
+*.tflite
+*.h5
 
 __pycache__/
 *.py[cod]

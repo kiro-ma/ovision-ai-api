@@ -62,6 +62,8 @@ def run_inference_for_farm(
     conf_threshold: float = 0.25,
     imgsz: int = 1280,
     model_path: Optional[str] = None,
+    animal=None,
+    property_farm=None,
 ) -> InferenceRecord:
     """
     Executa inferência YOLO Pose em uma imagem enviada por upload, salva a imagem anotada
@@ -111,10 +113,14 @@ def run_inference_for_farm(
 
     estimativas = result["estimativas"] or {}
 
+    if property_farm is None and animal is not None and animal.herd is not None:
+        property_farm = animal.herd.farm
+
     with transaction.atomic():
         record = InferenceRecord.objects.create(
             farm=farm,
-            animal=None,
+            property_farm=property_farm,
+            animal=animal,
             original_filename=original_filename,
             image_url=storage_url,
             image_path=saved_path,

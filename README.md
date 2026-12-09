@@ -1,162 +1,69 @@
-# Ovision AI API — Visão Computacional & Biometria Animal
+# Ovision AI API — Visão Computacional & Gestão de Fazendas/Rebanhos
 
-API REST desenvolvida com **Django**, **Django REST Framework** e **JWT (`djangorestframework-simplejwt`)** para estimativa autônoma de pose (17 keypoints AP-10K com **YOLO Pose**) e biometria corporal de caprinos (com arquitetura pronta para expansão multi-espécies, rebanhos e animais na Fase 2).
-
-Os scripts CLI originais (`main.py`, `evaluate.py`, `estimate_distance.py` e `trainAP10k.py`) continuam funcionais e compartilham o mesmo núcleo de inferência em [`inferences/services/pipeline.py`](inferences/services/pipeline.py).
-
----
-
-## Estrutura e Arquitetura (Fase 1 vs. Fase 2)
-
-* **Fase 1 (implementada agora):**
-  * Autenticação JWT por fazenda (`Farm` como conta autenticável via e-mail e senha).
-  * Upload de imagem (`multipart/form-data`) com inferência YOLO Pose, geração e armazenamento local da imagem anotada (`MEDIA_ROOT` / `MEDIA_URL`) e persistência de `InferenceRecord` + `BiometricMeasurement` (1:1).
-  * Listagem e consulta individual das inferências da fazenda autenticada com medidas biométricas e `image_url`.
-* **Fase 2 (modelos já preparados no DER):**
-  * `Herd` e `Animal` já modelados em `farms/models.py` (mantidos opcionais/nulos nesta etapa para evoluir sem quebra de schema).
+API REST desenvolvida com **Django**, **Django REST Framework** e **JWT (`djangorestframework-simplejwt`)** para:
+* **Fase 1 (Pesquisa / Campo):** estimativa autônoma de pose (17 keypoints AP-10K com **YOLO Pose**) e biometria corporal de caprinos, com armazenamento de imagens anotadas em `MEDIA_ROOT`/`MEDIA_URL` e scripts CLI (`main.py`, `evaluate.py`, `estimate_distance.py`, `trainAP10k.py`).
+* **Fase 2 (Produtor / Dono de Fazenda):** múltiplas fazendas (`FarmUnit`) por conta autenticada com geolocalização (`latitude`/`longitude`), gestão de rebanhos (`Herd` com `herd_type` padronizado), gestão de animais (`Animal`), resumo consolidado para o mapa do app Flutter, associação opcional de inferências a animais e controle de papel (`is_superuser` / `is_researcher`).
 
 ---
 
-## Instalação e Execução Local
+## Instalação, Migrações e Seed Local
 
-1. Acesse a pasta do projeto e ative o ambiente virtual:
 ```powershell
 cd C:\Users\PC-KIRO\Documents\Projetos\ovision-ai-api
 .\.venv\Scripts\Activate.ps1
-```
-
-2. Instale as dependências (caso ainda não tenha instalado):
-```powershell
 pip install -r requirements.txt
-```
-
-3. Aplique as migrações e crie a fazenda de demonstração:
-```powershell
 python manage.py migrate
-python manage.py seed_farm
 ```
-Credenciais padrão criadas pelo `seed_farm`:
-* **E-mail:** `demo@ovision.local`
-* **Senha:** `ovision123`
 
-4. Suba o servidor de desenvolvimento:
+### Contas de teste (`seed_farm`)
+* **Produtor comum (dono de fazenda — `is_superuser=False`):** cria 2 fazendas geolocalizadas, rebanhos e animais de exemplo:
+  ```powershell
+  python manage.py seed_farm
+  ```
+  Credenciais: `demo@ovision.local` / `ovision123`.
+
+* **Superuser / Pesquisador (`is_superuser=True`, acesso ao modo campo/pesquisa na tela de login do app):**
+  ```powershell
+  python manage.py seed_farm --email admin@ovision.local --password admin123 --name "Pesquisa Ovision" --owner-name "Equipe Campo" --superuser
+  ```
+
+### Subir o servidor na rede local (para testes no celular)
 ```powershell
-python manage.py runserver 127.0.0.1:8000
+python manage.py runserver 0.0.0.0:8000
 ```
 
 ---
 
-## Endpoints da API (Fase 1)
+## Endpoints da API (`/api/v1/`)
 
-### 1. Cadastro e Autenticação JWT
+### Autenticação JWT (`/api/v1/auth/`)
+* `POST /api/v1/auth/register/` — cria conta de produtor (e automaticamente sua fazenda inicial, aceitando `latitude`/`longitude` opcionais).
+* `POST /api/v1/auth/token/` — login por `email` e `password`, retornando `access`, `refresh` e `farm` (incluindo `is_superuser`, `is_staff`, `is_researcher`).
+* `POST /api/v1/auth/token/refresh/` — renova o `access` token.
+* `GET /api/v1/auth/me/` — perfil da conta autenticada (com `is_superuser` e `is_researcher`).
 
-* **Registrar nova fazenda (opcional):** `POST /api/v1/auth/register/`
-```bash
-curl -X POST http://127.0.0.1:8000/api/v1/auth/register/ \
-  -H "Content-Type: application/json" \
-  -d '{
-    "name": "Fazenda Serra Verde",
-    "owner_name": "Produtor Rural",
-    "email": "contato@serraverde.local",
-    "password": "MinhaSenhaSegura123",
-    "species_focus": "caprinos"
-  }'
-```
+### Fazendas, Rebanhos e Animais (Fase 2 — escopo do usuário autenticado)
+* `GET / POST /api/v1/farms/` — lista as fazendas do usuário (com `latitude`, `longitude`, `herds_count`, `animals_count` e `herds` resumidos com `herd_type`, `herd_type_display` e `animals_count`) e cria nova fazenda.
+* `GET / PATCH / PUT / DELETE /api/v1/farms/<uuid:pk>/` — detalhe, edição (incluindo coordenadas) e remoção.
+* `GET / POST /api/v1/farms/<uuid:farm_id>/herds/` — lista ou cria rebanho dentro da fazenda.
+* `GET / POST /api/v1/herds/` *(suporta `?farm=<uuid>`)* e `GET / PATCH / DELETE /api/v1/herds/<uuid:pk>/`.
+  * Valores padronizados de `herd_type`: `caprinos`, `ovinos`, `corte`, `leite`, `misto`, `bovinos`.
+* `GET / POST /api/v1/herds/<uuid:herd_id>/animals/` — lista ou cadastra animal no rebanho.
+* `GET / POST /api/v1/animals/` *(suporta `?herd=<uuid>` e `?farm=<uuid>`)* e `GET / PATCH / DELETE /api/v1/animals/<uuid:pk>/`.
 
-* **Login (obter `access` e `refresh` token):** `POST /api/v1/auth/token/`
-```bash
-curl -X POST http://127.0.0.1:8000/api/v1/auth/token/ \
-  -H "Content-Type: application/json" \
-  -d '{"email": "demo@ovision.local", "password": "ovision123"}'
-```
-
-* **Renovar token (`refresh`):** `POST /api/v1/auth/token/refresh/`
-```bash
-curl -X POST http://127.0.0.1:8000/api/v1/auth/token/refresh/ \
-  -H "Content-Type: application/json" \
-  -d '{"refresh": "<REFRESH_TOKEN>"}'
-```
-
-* **Dados da fazenda autenticada:** `GET /api/v1/auth/me/`
+### Inferências Biométricas (`/api/v1/inferences/`)
+* `POST /api/v1/inferences/` (`multipart/form-data`): aceita `image` ou `file`, além dos opcionais `distance_cm`, `conf_threshold`, `imgsz`, `animal_id` e `farm_id`.
+* `GET /api/v1/inferences/` *(filtros opcionais `?animal_id=<uuid>&farm_id=<uuid>`)*.
+* `GET /api/v1/inferences/<uuid:pk>/`.
 
 ---
 
-### 2. Inferência por Upload de Imagem
-
-`POST /api/v1/inferences/` (`multipart/form-data`, requer header `Authorization: Bearer <ACCESS_TOKEN>`)
-
-Campos aceitos:
-* `image` ou `file`: arquivo da imagem (`.jpg`, `.png`, etc.)
-* `distance_cm` *(opcional)*: distância da câmera em cm (se omitida, tenta deduzir do padrão `dist(\d+)` no nome do arquivo ou assume `160.0` cm)
-* `conf_threshold` *(opcional, padrão `0.25`)*
-* `imgsz` *(opcional, padrão `1280`, múltiplo de 32)*
-
-```bash
-curl -X POST http://127.0.0.1:8000/api/v1/inferences/ \
-  -H "Authorization: Bearer <ACCESS_TOKEN>" \
-  -F "image=@inputs/010-dist160-v3.jpg" \
-  -F "distance_cm=160"
-```
-
-Exemplo de resposta (`201 Created`):
-```json
-{
-  "id": "b6d0d5a4-...",
-  "farm_id": "2c8d1f3a-...",
-  "animal_id": null,
-  "original_filename": "010-dist160-v3.jpg",
-  "image_url": "http://127.0.0.1:8000/media/inferences/<farm_id>/pose_010-dist160-v3_strict-clean_ab12cd34.jpg",
-  "distance_cm": 160.0,
-  "model_tag": "caprine-bovidae-v4-strict-clean (strict-clean)",
-  "conf_threshold": 0.25,
-  "imgsz": 1280,
-  "created_at": "2026-11-25T22:15:00-03:00",
-  "measurement": {
-    "id": "9f3b...",
-    "peso_kg": 44.12,
-    "altura_cernelha": 73.5,
-    "altura_garupa": 74.8,
-    "comprimento": 71.2,
-    "circ_torax": 93.71,
-    "grossura_pescoco": 19.4,
-    "raw_keypoints": [...]
-  }
-}
-```
-
----
-
-### 3. Listagem e Detalhe das Imagens Inferidas
-
-* **Listar inferências da fazenda autenticada:** `GET /api/v1/inferences/`
-```bash
-curl -X GET http://127.0.0.1:8000/api/v1/inferences/ \
-  -H "Authorization: Bearer <ACCESS_TOKEN>"
-```
-
-* **Detalhar uma inferência específica:** `GET /api/v1/inferences/<uuid>/`
-
-* **Visualizar a imagem anotada gerada:** acesse diretamente a URL retornada em `image_url` (ex.: `http://127.0.0.1:8000/media/inferences/...jpg`).
-
----
-
-## Scripts CLI (Compatibilidade Preservada)
+## Scripts CLI & Testes
 
 ```powershell
-# Inferência individual
-python main.py --image inputs/010-dist160-v3.jpg --test-gt dados_biometria.json
-
-# Avaliação em lote
-python evaluate.py --inputs-dir inputs/
-
-# Auditoria/estimativa de distância
-python estimate_distance.py --inputs-dir inputs/
-```
-
----
-
-## Testes Automatizados
-
-```powershell
+# Testes automatizados (Fase 1 + Fase 2 + inferência real YOLO)
 python manage.py test -v 2
+
+# CLI original preservada
+python main.py --image inputs/006-dist180-v5.jpg --test-gt dados_biometria.json
 ```
